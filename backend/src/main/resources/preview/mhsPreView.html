@@ -23,9 +23,9 @@
      preViewJson.do 화면은 device/previewJson.do, preView.do 화면은 device/preview.do 에서 데이터를 조회한다.
      레거시는 슬라이드 4장(리스트/강의카드 x2)을 순환했지만, 단말에서 스크롤이 생겨
      오늘 남은 강의가 있으면 리스트 화면, 없으면 "현재 진행중인 강의가 없습니다" 화면 하나만 보여준다. -->
-<input type="hidden" id="mhsMonitorcd" value="">
+<input type="hidden" id="mhsMonitorcd" value="{{mhsMonitorcd}}">
 <input type="hidden" id="hid_time">
-<input type="hidden" id="searchDay" value="">
+<input type="hidden" id="searchDay" value="{{searchDay}}">
 <div class="wrap">
     <div class="header">
         <div class="contents">
@@ -92,10 +92,6 @@
     var reloadCnt = 0;
 
     $(document).ready(function () {
-        var params = new URLSearchParams(location.search);
-        $('#mhsMonitorcd').val(params.get('mhsMonitorcd') || '');
-        $('#searchDay').val(params.get('searchDay') || '');
-
         day_view();
         classInfo();
         // 1초마다 시계, 1분마다 편성 재조회, 1시간마다 새로고침(레거시 동일)
@@ -138,9 +134,15 @@
     }
 
     function classInfo() {
+        var monitorCode = $('#mhsMonitorcd').val();
+        if (!monitorCode || !$.trim(monitorCode)) {
+            $('#sp_classNm').text('단말 주소에 모니터 코드(mhsMonitorcd)가 없습니다.');
+            return;
+        }
+        console.log(monitorCode);
         var useLegacyJson = location.pathname === '/backoffice/sub/roomManage/preViewJson.do';
         var endpoint = useLegacyJson ? 'previewJson.do' : 'preview.do';
-        var url = '/api/backoffice/sub/roomManage/mhs/device/' + endpoint + '?mhsMonitorcd=' + encodeURIComponent($('#mhsMonitorcd').val());
+        var url = '/api/backoffice/sub/roomManage/mhs/device/' + endpoint + '?mhsMonitorcd=' + encodeURIComponent(monitorCode);
         if ($('#searchDay').val()) {
             url += '&searchDay=' + encodeURIComponent($('#searchDay').val());
         }
