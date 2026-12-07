@@ -132,7 +132,7 @@ public class CenterInfoManageController {
 		try {
 			if (!AuthHelper.isAuthenticated(resultVO)) return resultVO;
 			LoginVO loginVO = AuthHelper.getLoginVO();
-			searchVO.setAuthor_Code(loginVO.getRoleId());
+			searchVO.setAuthorCode(loginVO.getRoleId());
 			searchVO.setMberId(loginVO.getManagerId());
 
 			ResultHelper.setSuccess(resultVO, centerInfoManageService.selectCenterInfoManageCombo(searchVO), Globals.JSON_RETURN_RESULT_LIST);

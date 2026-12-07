@@ -59,7 +59,8 @@
     <select id="selectCenterInfoManageCombo" resultType="CenterInfoVO">
         SELECT
         CENTER_ID AS centerId,
-        CENTER_NM AS centerNm
+        CENTER_NM AS centerNm,
+        ROLE_CODE AS roleCode
         FROM tb_centerinfo
         WHERE CENTER_USEYN = 'Y'
         <if test="authorCode != 'ROLE_ADMIN' and authorCode != 'ROLE_ANONYMOUS'">

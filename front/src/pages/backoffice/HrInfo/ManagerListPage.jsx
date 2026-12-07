@@ -34,7 +34,7 @@ const EMPTY_MANAGER_FORM = {
     useYn: 'Y',
     idCheck: 'N',
 };
-const CENTER_MAPPING = { id: 'centerId', text: 'centerNm' };
+const CENTER_MAPPING = { id: 'centerId', text: 'centerNm', groupId: 'roleCode' };
 const GROUP_MAPPING = { id: 'groupId', text: 'groupNm' };
 
 export default function ManagerListPage() {
@@ -44,7 +44,7 @@ export default function ManagerListPage() {
     // 관리자 상태 공통코드는 COM003(STATE_01=입사/STATE_02=휴직/STATE_03=퇴사)
     const { options: adminStateOptions } = useCommonCodeData('COM003');
     //부서, 센터 
-    const { options: centerOptions } = useCustomReqDataCombo({
+    const { options: centerOptions, isLoaded: centersLoaded } = useCustomReqDataCombo({
         url: URL.CENTER_COMBO, params: {}, mapping: CENTER_MAPPING,
     });
     const { options: groupOptions } = useCustomReqDataCombo({
@@ -236,7 +236,7 @@ export default function ManagerListPage() {
                         onClose={() => setModalOpen(false)}
                         setModalOpen={setModalOpen}
                         onSearch={onSearch}
-                        onData={{ adminStateOptions, centerOptions, groupOptions }}
+                        onData={{ adminStateOptions, centerOptions, centersLoaded, groupOptions }}
                     />
                 )}
             </Suspense>

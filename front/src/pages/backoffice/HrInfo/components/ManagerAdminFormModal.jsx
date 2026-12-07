@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useIdCheck } from '@/hooks/use-id-check.js';
 import { useCustomReqDataCombo } from '@/hooks/use-combo-data.js';
 import { fnAjaxFetch } from '@/service/api/fn-ajax-fetch.jsx';
@@ -22,7 +22,12 @@ const ManagerAdminFormModal = ({
     onSearch,
     onData,
 }) => {
-    const { adminStateOptions = [], centerOptions = [], groupOptions = [] } = onData || {};
+    const { adminStateOptions = [], centerOptions = [], centersLoaded, groupOptions = [] } = onData || {};
+    const [departmentChanged, setDepartmentChanged] = useState(false);
+    const { partId, centerId } = form;
+    const scopedCenterOptions = partId ? centerOptions.filter((option) => option.groupId === partId) : [];
+    const hasSelectedCenter = scopedCenterOptions.some((option) => option.code === centerId);
+    const centerNeedsValidation = departmentChanged && Boolean(centerId) && !hasSelectedCenter;
     const { handleIdCheck } = useIdCheck(URL.MANAGER_ID_CHECK, '아이디');
     const { options: roleOptions } = useCustomReqDataCombo({
         url: URL.ROLE_COMBO, params: {}, mapping: ROLE_MAPPING,
@@ -31,6 +36,24 @@ const ManagerAdminFormModal = ({
     const updateForm = useCallback((payload) => {
         setForm((prev) => ({ ...prev, ...payload }));
     }, [setForm]);
+
+    const handlePartChange = (event) => {
+        const nextPartId = event.target.value;
+        setDepartmentChanged(true);
+        setForm((prev) => {
+            const keepCenter = nextPartId && (!centersLoaded || centerOptions.some(
+                (option) => option.groupId === nextPartId && option.code === prev.centerId,
+            ));
+            return { ...prev, partId: nextPartId, centerId: keepCenter ? prev.centerId : '' };
+        });
+    };
+
+    useEffect(() => {
+        if (!centersLoaded || !centerNeedsValidation) return;
+        setForm((prev) => prev.partId === partId && prev.centerId === centerId
+            ? { ...prev, centerId: '' }
+            : prev);
+    }, [centersLoaded, centerNeedsValidation, partId, centerId, setForm]);
 
     const onIdCheck = useCallback(async () => {
         await handleIdCheck(form.managerId, setForm);
@@ -141,7 +164,7 @@ const ManagerAdminFormModal = ({
                                         <div className="input-box">
                                             <label className="form-label">부서</label>
                                             <select id="partId" name="partId" className="form-select"
-                                                value={form.partId} onChange={(e) => updateForm({ partId: e.target.value })}>
+                                                value={partId} onChange={handlePartChange}>
                                                 <option value="">선택</option>
                                                 {groupOptions.map((o) => (
                                                     <option key={o.code} value={o.code}>{o.codeNm}</option>
@@ -168,9 +191,13 @@ const ManagerAdminFormModal = ({
                                         <div className="input-box">
                                             <label className="form-label">매장 스코프</label>
                                             <select id="centerId" name="centerId" className="form-select"
-                                                value={form.centerId} onChange={(e) => updateForm({ centerId: e.target.value })}>
+                                                value={centerId} onChange={(e) => updateForm({ centerId: e.target.value })}
+                                                disabled={!partId && !centerId}>
                                                 <option value="">전체</option>
-                                                {centerOptions.map((o) => (
+                                                {centerId && !hasSelectedCenter && (
+                                                    <option value={centerId} disabled>기존 매장 ({centerId})</option>
+                                                )}
+                                                {scopedCenterOptions.map((o) => (
                                                     <option key={o.code} value={o.code}>{o.codeNm}</option>
                                                 ))}
                                             </select>
@@ -255,7 +282,8 @@ const ManagerAdminFormModal = ({
                         <div className="modal-footer">
                             <div className="modal-footer__right">
                                 <button type="button" className="btn btn-action__lightblue" onClick={onClose}>취소</button>
-                                <button type="button" className="btn btn-primary btn-action__blue" onClick={handleSubmit}>
+                                <button type="button" className="btn btn-primary btn-action__blue" onClick={handleSubmit}
+                                    disabled={centerNeedsValidation}>
                                     {form.mode === 'Ins' ? '등록' : '수정'}
                                 </button>
                             </div>

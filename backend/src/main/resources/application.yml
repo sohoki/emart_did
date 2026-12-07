@@ -225,13 +225,13 @@ springdoc:
     enabled: true
 logging:
   level:
-    org.hibernate.SQL: debug
-    org.hibernate.orm.jdbc.bind: trace
+    org.hibernate.SQL: warn
+    org.hibernate.orm.jdbc.bind: warn
     # MyBatis 쿼리 로그(==> Preparing / ==> Parameters / <== Total). local 프로파일과 동일하게
     # 추가함 — IDE Run Configuration에서 SPRING_PROFILES_ACTIVE를 prod/server로 지정해 로컬에서
     # 띄우는 경우에도 SQL 로그가 보이지 않던 문제 확인 후 반영
-    com.common.backoffice: debug
-    egovframework.let: debug
+    com.common.backoffice: info
+    egovframework.let: info
 # 구동 서버 정보
 server:
   port : 7003

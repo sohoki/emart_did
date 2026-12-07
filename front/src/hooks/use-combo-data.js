@@ -4,6 +4,8 @@ import { fnAjaxFetch } from '@/service/api/fn-ajax-fetch.jsx';
 import CODE from '@/constants/CODE.jsx';
 import API_URL from '@/constants/URL.jsx';
 
+const EMPTY_OPTIONS = [];
+
 // 공통 코드 이외 데이터 가지고 오는 hook
 export const useCustomReqDataCombo = ({
     url,
@@ -11,7 +13,7 @@ export const useCustomReqDataCombo = ({
     method = 'GET',
     mapping = { id: 'code', text: 'codeNm' }
 }) => {
-    const [options, setOptions] = useState([]);
+    const [options, setOptions] = useState(null);
     const [isLoading, setIsLoading] = useState(false);
     const isMountedRef = useRef(true);
 
@@ -21,7 +23,7 @@ export const useCustomReqDataCombo = ({
 
     const fetchData = useCallback(async () => {
         if (!url) {
-            if (isMountedRef.current) setOptions([]);
+            if (isMountedRef.current) setOptions(null);
             return;
         }
 
@@ -45,15 +47,16 @@ export const useCustomReqDataCombo = ({
                 const formattedData = rawData.map(item => ({
                     code: item[parsedMapping.id] || item.code,
                     codeNm: item[parsedMapping.text] || item.codeNm,
+                    ...(parsedMapping.groupId && { groupId: item[parsedMapping.groupId] }),
                 }));
                 if (isMountedRef.current) setOptions(formattedData);
             } else {
-                if (isMountedRef.current) setOptions([]);
+                if (isMountedRef.current) setOptions(null);
             }
         } catch (e) {
             if (isMountedRef.current && e?.name !== 'HandledError') {
                 console.error('Fetch Error:', e);
-                setOptions([]);
+                setOptions(null);
             }
         } finally {
             if (isMountedRef.current) setIsLoading(false);
@@ -68,7 +71,8 @@ export const useCustomReqDataCombo = ({
     }, [fetchData]);
 
     return useMemo(() => ({
-        options,
+        options: options ?? EMPTY_OPTIONS,
+        isLoaded: options !== null,
         isLoading,
         refetch: fetchData
     }), [options, isLoading, fetchData]);

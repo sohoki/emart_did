@@ -13,7 +13,7 @@ import URL from '@/constants/URL.jsx';
 const ContentMutiFormModal = lazy(() => import('./components/ContentMutiFormModal.jsx'));
 
 const INITIAL_SEARCH_FORM = {
-    searchCondition: '',
+    searchCondition: 'conNm',
     searchKeyword: '',
 };
 
@@ -224,13 +224,8 @@ export default function ContentMutiListPage() {
             <div className="col-12 content-search">
                 <div className="row g-0 w-100 justify-content-between">
                     <div className="col-auto content-search__option">
-                        <select id="searchCondition" name="searchCondition"
-                            value={tempParams.searchCondition} onChange={handleInputChange}>
-                            <option value="">선택</option>
-                            <option value="conNm">콘텐츠명</option>
-                            <option value="conSeq">순번</option>
-                        </select>
-                        <input type="text" id="searchKeyword" name="searchKeyword" placeholder="검색어를 입력하세요"
+                        <input type="text" id="searchKeyword" name="searchKeyword"
+                            aria-label="콘텐츠명 검색" placeholder="콘텐츠명을 입력하세요"
                             value={tempParams.searchKeyword}
                             onChange={handleInputChange}
                             onKeyDown={onSearchKeyDown}
