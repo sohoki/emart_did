@@ -209,9 +209,8 @@ export default function ContentDetailEditorPage() {
             return;
         }
         const nextOrder = fileList.length + 1;
-        // 이미지는 재생시간을 자동으로 알 수 없어 기본 10초로 채우고, 동영상/음원은 실제 파일의
-        // 재생시간(playTime)을 그대로 송출시간으로 채워서 등록한다.
-        const timeInterval = file.mediaType === 'IMAGE' ? '10' : (file.playTime || '');
+        // 이미지는 서버가 파일에 저장된 최신 재생시간을 적용한다.
+        const timeInterval = file.mediaType === 'IMAGE' ? undefined : file.playTime;
         await fnAjaxFetch({
             url: URL.CON_DETAIL_FILE_INSERT, method: 'POST',
             data: {

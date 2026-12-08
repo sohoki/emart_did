@@ -253,6 +253,7 @@ public class ContentFileInfoManageController {
 					vo.setFileWidth(video.width());
 					vo.setFileHeight(video.height());
 				} else if (IMAGE_EXTENSIONS.contains(fileExtsn.toLowerCase())) {
+					vo.setPlayTime("30");
 					// 이미지는 해상도(가로/세로)를 직접 읽어 저장 — 화면 상세 관리의 "상세정보" 표시용
 					int[] size = readImageSize(Paths.get(targetDir, savedName).toFile());
 					if (size != null) {

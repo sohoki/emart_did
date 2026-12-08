@@ -20,7 +20,7 @@ public interface SchedulenfoManagerMapper {
 	
 	public String selectScheduleMaxInfo ();
 	
-	public List<ScheduleInfo> selectScheduleConSeqList(String contentCode);
+	public List<ScheduleInfo> selectScheduleConSeqListForUpdate(String contentCode);
 	
 	public int  selectScheduleInfoManageListTotCnt_S( ScheduleInfoVO searchVO );
 	

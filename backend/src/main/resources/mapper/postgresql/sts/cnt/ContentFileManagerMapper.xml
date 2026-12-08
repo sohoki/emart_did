@@ -1,24 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.common.backoffice.sts.cnt.mapper.ContentFileManagerMapper">
-    <select id="selectFilePageListByPagination" resultType="ContentFileInfoVO">
-        SELECT * FROM
-        (
-        SELECT ROW_NUMBER() OVER (ORDER BY X.ATCH_FILE_ID DESC) AS RNUM, X.* FROM
-        (
-        SELECT
-        A.ATCH_FILE_ID,
-        COALESCE('/' || SUBSTRING(REPLACE(A.FILE_STRE_COURS, CHR(92), '/') FROM '^.*upload/(.*)$'), A.FILE_STRE_COURS) AS FILE_STRE_COURS,
-        A.STRE_FILE_NM, A.FILE_EXTSN, A.CON_SEQ,
-        A.FILE_ORDER, A.FILE_THUMNAIL, A.ORIGNL_FILE_NM,
-        CASE
-        WHEN LOWER(A.FILE_EXTSN) IN ('mp4', 'avi', 'mpeg') THEN 'MEDIA'
-        WHEN LOWER(A.FILE_EXTSN) IN ('jpg', 'jpeg', 'gif', 'png', 'bmp') THEN 'IMAGE'
-        WHEN LOWER(A.FILE_EXTSN) IN ('mp3', 'wav', 'mid') THEN 'MUSIC'
-        END AS mediaType,
-        A.PLAY_TIME, A.FILE_WIDTH, A.FILE_HEIGHT, A.UseYN, A.FILE_GUBUN
-        FROM LETTNFILEDETAIL A
-        WHERE 1=1
+    <sql id="libraryFileVisibility">
         <!-- 통합관리자(DID/MUSIC ADMIN): 로그인 사용자 부서 + 하위 부서 전체
              그 외(이용자 등): 본인 점포(CENTER_ID)에 등록된 파일만 -->
         <if test="authorCode != 'ROLE_ADMIN' and authorCode != 'ROLE_ANONYMOUS'">
@@ -43,6 +26,40 @@
                 </otherwise>
             </choose>
         </if>
+        <!-- 문화센터(MHS) 계정은 본인이 등록한 파일만 -->
+        <if test="searchRegisterId != null and searchRegisterId != ''">
+            AND A.FRST_REGISTER_ID = #{searchRegisterId}
+        </if>
+    </sql>
+
+    <select id="existsVisibleLibraryFile" resultType="java.lang.Boolean">
+        SELECT EXISTS (
+            SELECT 1
+            FROM LETTNFILEDETAIL A
+            WHERE A.ATCH_FILE_ID = #{atchFileId}
+            <include refid="libraryFileVisibility"/>
+        )
+    </select>
+
+    <select id="selectFilePageListByPagination" resultType="ContentFileInfoVO">
+        SELECT * FROM
+        (
+        SELECT ROW_NUMBER() OVER (ORDER BY X.ATCH_FILE_ID DESC) AS RNUM, X.* FROM
+        (
+        SELECT
+        A.ATCH_FILE_ID,
+        COALESCE('/' || SUBSTRING(REPLACE(A.FILE_STRE_COURS, CHR(92), '/') FROM '^.*upload/(.*)$'), A.FILE_STRE_COURS) AS FILE_STRE_COURS,
+        A.STRE_FILE_NM, A.FILE_EXTSN, A.CON_SEQ,
+        A.FILE_ORDER, A.FILE_THUMNAIL, A.ORIGNL_FILE_NM,
+        CASE
+        WHEN LOWER(A.FILE_EXTSN) IN ('mp4', 'avi', 'mpeg') THEN 'MEDIA'
+        WHEN LOWER(A.FILE_EXTSN) IN ('jpg', 'jpeg', 'gif', 'png', 'bmp') THEN 'IMAGE'
+        WHEN LOWER(A.FILE_EXTSN) IN ('mp3', 'wav', 'mid') THEN 'MUSIC'
+        END AS mediaType,
+        A.PLAY_TIME, A.FILE_WIDTH, A.FILE_HEIGHT, A.UseYN, A.FILE_GUBUN
+        FROM LETTNFILEDETAIL A
+        WHERE 1=1
+        <include refid="libraryFileVisibility"/>
         <if test="searchKeyword != ''">
             <choose>
                 <when test="searchCondition == 'atchFileId'">
@@ -55,10 +72,6 @@
         </if>
         <if test="fileGubun != ''">
             AND A.FILE_GUBUN = #{fileGubun}
-        </if>
-        <!-- 문화센터(MHS) 계정은 본인이 등록한 파일만 -->
-        <if test="searchRegisterId != null and searchRegisterId != ''">
-            AND A.FRST_REGISTER_ID = #{searchRegisterId}
         </if>
         ) X
         WHERE 1=1
@@ -245,31 +258,9 @@
         WHEN LOWER(FILE_EXTSN) IN ('mp3', 'wav', 'mid') THEN 'MUSIC'
         END AS mediaType,
         ATCH_FILE_ID, FILE_GUBUN
-        FROM LETTNFILEDETAIL
+        FROM LETTNFILEDETAIL A
         WHERE 1=1
-        <!-- 목록 쿼리와 동일 조건: 통합관리자 = 부서 + 하위 부서, 그 외 = 본인 점포 -->
-        <if test="authorCode != 'ROLE_ADMIN' and authorCode != 'ROLE_ANONYMOUS'">
-            <choose>
-                <when test="authorCode == 'ROLE_DID_ADMIN' or authorCode == 'ROLE_MUSIC_ADMIN'">
-                    AND GROUP_ID IN
-                    (
-                    WITH RECURSIVE cte AS (
-                    SELECT GROUP_ID, PARENT_GROUP_ID
-                    FROM LETTNAUTHORGROUPINFO
-                    WHERE GROUP_ID = (SELECT PART_ID FROM TB_MANAGERINFO WHERE MANAGER_ID = #{mberId})
-                    UNION ALL
-                    SELECT g.GROUP_ID, g.PARENT_GROUP_ID
-                    FROM LETTNAUTHORGROUPINFO g
-                    JOIN cte ON g.PARENT_GROUP_ID = cte.GROUP_ID
-                    )
-                    SELECT GROUP_ID FROM cte
-                    )
-                </when>
-                <otherwise>
-                    AND CENTER_ID = (SELECT CENTER_ID FROM TB_MANAGERINFO WHERE MANAGER_ID = #{mberId})
-                </otherwise>
-            </choose>
-        </if>
+        <include refid="libraryFileVisibility"/>
         <if test="searchKeyword != ''">
             <choose>
                 <when test="searchCondition == 'atchFileId'">
@@ -282,10 +273,6 @@
         </if>
         <if test="fileGubun != ''">
             AND FILE_GUBUN = #{fileGubun}
-        </if>
-        <!-- 문화센터(MHS) 계정은 본인이 등록한 파일만 -->
-        <if test="searchRegisterId != null and searchRegisterId != ''">
-            AND FRST_REGISTER_ID = #{searchRegisterId}
         </if>
         <choose>
             <when test="fileThumnail == 'no_image.png'">

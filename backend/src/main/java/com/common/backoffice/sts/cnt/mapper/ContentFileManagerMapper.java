@@ -33,6 +33,8 @@ public interface ContentFileManagerMapper {
 	public List<ContentFileInfoVO>  selectMediaConnList (String atchFileId);
 	
 	public ContentFileInfoVO selectFileDetail (String atchFileId);
+
+	boolean existsVisibleLibraryFile(ContentFileInfoVO searchVO);
 	
 	public int insertFileManage(ContentFileInfo vo);
 	

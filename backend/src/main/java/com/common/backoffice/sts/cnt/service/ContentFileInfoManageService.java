@@ -5,6 +5,7 @@ import java.util.List;
 import com.common.backoffice.sts.cnt.mapper.ContentFileManagerMapper;
 import com.common.backoffice.sts.cnt.modals.ContentFileInfo;
 import com.common.backoffice.sts.cnt.modals.ContentFileInfoVO;
+import egovframework.com.cmm.LoginVO;
 import egovframework.com.cmm.service.Globals;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -49,6 +50,21 @@ public class ContentFileInfoManageService  {
 	public ContentFileInfoVO selectFileDetail(String atchFileId) {
 		// TODO Auto-generated method stub
 		return conFileManager.selectFileDetail(atchFileId);
+	}
+
+	public boolean isLibraryFileVisible(String atchFileId, LoginVO loginVO) {
+		if (loginVO == null || loginVO.getManagerId() == null || loginVO.getManagerId().isBlank()) {
+			return false;
+		}
+		String roleId = loginVO.getRoleId();
+		ContentFileInfoVO searchVO = new ContentFileInfoVO();
+		searchVO.setAtchFileId(atchFileId);
+		searchVO.setAuthorCode(roleId);
+		searchVO.setMberId(loginVO.getManagerId());
+		if ("ROLE_MHS_ADMIN".equals(roleId) || "ROLE_MHS_USER".equals(roleId)) {
+			searchVO.setSearchRegisterId(loginVO.getManagerId());
+		}
+		return conFileManager.existsVisibleLibraryFile(searchVO);
 	}
 
     public List<ContentFileInfo> selectFileListCombo() throws Exception {

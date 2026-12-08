@@ -34,7 +34,7 @@ const TD_STYLE = { padding: '8px 12px', border: '1px solid #cbd5e1', wordBreak: 
 // 미리보기(img/video/audio)가 로드되면 브라우저에서 측정한 가로/세로/재생시간을 폼에 채우고,
 // 저장 시 /detailUpdate.do로 LETTNFILEDETAIL의 FILE_WIDTH/FILE_HEIGHT/PLAY_TIME을 갱신한다.
 // mediaType은 상세 조회 쿼리가 음원(MUSIC)을 판별하지 않아 목록에서 넘겨받은 값을 쓴다.
-// "콘텐츠 검색" 버튼으로 우측 패널(ContentPickPanel)을 열어 체크한 화면들의 1페이지에 이 파일을 추가할 수 있다.
+// "콘텐츠 검색" 버튼으로 우측 패널을 열어 체크한 화면에 이 파일을 추가하고 송출에 반영한다.
 const ContentFileDetailModal = ({ open, atchFileId, mediaType, onClose, onSaved }) => {
     const [detail, setDetail] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);
@@ -190,7 +190,7 @@ const ContentFileDetailModal = ({ open, atchFileId, mediaType, onClose, onSaved 
                                 </div>
                                 {pickOpen && detail && (
                                     <div style={{ width: 340, flexShrink: 0, borderLeft: '1px solid #e2e8f0', paddingLeft: 16 }}>
-                                        <ContentPickPanel file={{ atchFileId, mediaType: type, playTime: form.playTime }} />
+                                        <ContentPickPanel atchFileId={atchFileId} />
                                     </div>
                                 )}
                             </div>

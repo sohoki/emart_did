@@ -3,9 +3,12 @@ package com.common.backoffice.sym.sch.service;
 
 import java.util.List;
 
+import com.common.backoffice.sym.grp.modals.GroupDidInfoVO;
+import com.common.backoffice.sym.grp.service.GroupDidInfoManageService;
 import com.common.backoffice.sym.sch.mapper.ContentSendHistoryInfoManagerMapper;
 import com.common.backoffice.sym.sch.modals.ContentSendHistoryInfo;
 import com.common.backoffice.sym.sch.modals.ContentSendHistoryInfoVO;
+import com.common.backoffice.sym.sch.modals.ScheduleInfo;
 import com.common.backoffice.sym.sch.modals.ScheduleInfoVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +23,33 @@ import org.springframework.transaction.annotation.Transactional;
 public class ContentSendHistoryInfoManagerService {
 
 	private final ContentSendHistoryInfoManagerMapper SendHistoryInfo;
+	private final ScheduleInfoManageService scheduleInfoManageService;
+	private final GroupDidInfoManageService groupDidInfoManageService;
+
+	/** Returns -1 when no schedule is linked, 0 when no DID is assigned, or the number of registered sends. */
+	@Transactional(rollbackFor = Exception.class)
+	public int resendContentSchedules(String conSeq) throws Exception {
+		List<ScheduleInfo> schedules = scheduleInfoManageService.selectScheduleConSeqListForUpdate(conSeq);
+		if (schedules.isEmpty()) {
+			return -1;
+		}
+
+		int sendCount = 0;
+		for (ScheduleInfo schedule : schedules) {
+			List<GroupDidInfoVO> devices = groupDidInfoManageService.selectGroupInfoManageListByPagination(schedule.getGroupCode());
+			SendHistoryInfo.deleteContentSendHistoryInfoManage(schedule.getSchCode());
+			for (GroupDidInfoVO device : devices) {
+				ContentSendHistoryInfo history = new ContentSendHistoryInfo();
+				history.setSchCode(schedule.getSchCode());
+				history.setDidId(device.getDidId());
+				if (SendHistoryInfo.insertContentSendHistoryInfoManage(history) != 1) {
+					throw new IllegalStateException("스케줄 전송 등록 실패: " + schedule.getSchCode());
+				}
+				sendCount++;
+			}
+		}
+		return sendCount;
+	}
 	
 	
 	public List<ScheduleInfoVO> selectContentSendHistoryInfoManage(

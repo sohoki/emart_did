@@ -79,10 +79,9 @@ public class ScheduleInfoManageService {
 	}
 
 	
-	public List<ScheduleInfo> selectScheduleConSeqList(String contentCode)
-			throws Exception {
-		// TODO Auto-generated method stub
-		return schedulenfoManagerMapper.selectScheduleConSeqList(contentCode);
+	@Transactional(readOnly = false)
+	public List<ScheduleInfo> selectScheduleConSeqListForUpdate(String contentCode) {
+		return schedulenfoManagerMapper.selectScheduleConSeqListForUpdate(contentCode);
 	}
 
 }

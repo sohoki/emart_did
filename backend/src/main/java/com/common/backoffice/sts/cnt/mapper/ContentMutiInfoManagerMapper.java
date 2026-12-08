@@ -2,6 +2,7 @@ package com.common.backoffice.sts.cnt.mapper;
 
 import com.common.backoffice.sts.cnt.modals.ContentMutiInfo;
 import com.common.backoffice.sts.cnt.modals.ContentMutiInfoVO;
+import org.apache.ibatis.annotations.Param;
 import org.egovframe.rte.psl.dataaccess.mapper.Mapper;
 
 import java.util.List;
@@ -11,6 +12,10 @@ import java.util.List;
 public interface ContentMutiInfoManagerMapper {
 
 	public List<ContentMutiInfoVO> selectContentMutiInfoManageListByPagination(ContentMutiInfoVO searchVO);
+
+	List<String> selectAccessibleContentSeqs(@Param("conSeqs") List<String> conSeqs,
+			@Param("authorCode") String authorCode, @Param("groupId") String groupId,
+			@Param("centerId") String centerId);
 	
 	//did 콘텐츠 리스트 현황 
 	public List<ContentMutiInfoVO>   selectDIDContentLst(ContentMutiInfoVO searchVO);

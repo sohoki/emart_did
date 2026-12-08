@@ -154,7 +154,7 @@
         </if>
     </select>
 
-    <select id="selectScheduleConSeqList" resultType="ScheduleInfoVO">
+    <select id="selectScheduleConSeqListForUpdate" resultType="ScheduleInfoVO">
        <![CDATA[
         SELECT
             SCH_CODE,
@@ -162,6 +162,8 @@
         FROM TB_SCHEDULE
         WHERE SCH_ENDDAY >= TO_CHAR(NOW(), 'YYYYMMDD')
           AND CONTENT_CODE = #{contentCode}
+        ORDER BY SCH_CODE
+        FOR UPDATE
         ]]>
     </select>
 

@@ -26,6 +26,12 @@ public interface ContentDetailFileInfoManagerMapper {
 	
 	public int selectMaxfileSeq(ContentDetailFileInfo vo);
 
+	String selectConfiguredPageCountForUpdate(String conSeq);
+
+	String selectFirstDetailSeqForUpdate(String conSeq);
+
+	Integer selectNextFileOrderUnlessAttached(ContentDetailFileInfo vo);
+
 	public int insertContentDetailFileManage(ContentDetailFileInfo vo);
 	
 	public int updateContentDetailFileManage(ContentDetailFileInfo vo);

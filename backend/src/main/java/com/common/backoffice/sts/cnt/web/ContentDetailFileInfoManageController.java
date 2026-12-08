@@ -1,27 +1,31 @@
 package com.common.backoffice.sts.cnt.web;
 
-import java.io.BufferedWriter;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.IntStream;
 
 import com.common.backoffice.sts.cnt.modals.*;
 import com.common.backoffice.sts.cnt.service.ContentDetailFileInfoManageService;
 import com.common.backoffice.sts.cnt.service.ContentDetailInfoService;
 import com.common.backoffice.sts.cnt.service.ContentMutimanageService;
-import com.common.backoffice.sym.grp.modals.GroupDidInfoVO;
-import com.common.backoffice.sym.grp.service.GroupDidInfoManageService;
-import com.common.backoffice.sym.sch.modals.ContentSendHistoryInfo;
-import com.common.backoffice.sym.sch.modals.ScheduleInfo;
 import com.common.backoffice.sym.sch.service.ContentSendHistoryInfoManagerService;
-import com.common.backoffice.sym.sch.service.ScheduleInfoManageService;
 import com.common.backoffice.util.service.AuthHelper;
 import egovframework.com.cmm.EgovMessageSource;
+import egovframework.com.cmm.LoginVO;
 import egovframework.com.cmm.ResponseCode;
 import egovframework.com.cmm.service.Globals;
 import egovframework.com.cmm.service.ResultVO;
@@ -33,6 +37,7 @@ import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.sf.json.JSONArray;
 import org.egovframe.rte.fdl.property.EgovPropertyService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -43,10 +48,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.net.URI;
-import net.sf.json.JSONArray;
 /**
  * 콘텐츠 상세페이지-파일 연결(멀티페이지 콘텐츠 편집기 내 파일 배치) 관리 API.
  * 레거시(emart_cms3.2.1) egovframework.let.sts.cnt.web.ContentDetailFileInfoManageController를
@@ -80,10 +81,14 @@ public class ContentDetailFileInfoManageController {
 
 	private final ContentDetailFileInfoManageService conFileinfo;
 	private final ContentDetailInfoService contentDetail;
-    private final ScheduleInfoManageService scheduleInfoManageService;
     private final ContentMutimanageService contentMuti;
-    private final ContentSendHistoryInfoManagerService SendHistory;
-    private final GroupDidInfoManageService didInfo;
+    private final ContentSendHistoryInfoManagerService sendHistory;
+
+    private final List<Object> htmlLocks = IntStream.range(0, 32).mapToObj(index -> new Object()).toList();
+
+    public record AttachAndPublishRequest(String atchFileId, List<String> conSeqs) {}
+
+    private record AttachAndPublishResult(String conSeq, String status) {}
 
 	@Operation(summary = "상세페이지-파일 연결 리스트 조회", description = "conSeq/detailSeq로 연결된 파일 목록을 조회합니다.")
 	@GetMapping("/list.do")
@@ -193,29 +198,11 @@ public class ContentDetailFileInfoManageController {
         ResultVO resultVO = new ResultVO();
         try {
             if (!AuthHelper.isAuthenticated(resultVO)) return resultVO;
-            String jsonTest = conPageDetail(conSeq , "S");
-            String fileUrl = ContentFileCreate(jsonTest, conSeq);
-            boolean fileCheck = fileUrl != null;
-            if (fileCheck){
-                log.debug("fileCheck:true" );
-                String jsonTestLocal = conPageDetail(conSeq , "L");
-                ContentFileCreateLocal(jsonTestLocal, conSeq);
-            }
-
-            String status = fileCheck ? Globals.STATUS_SUCCESS : Globals.STATUS_FAIL;
-            String message = fileCheck ? egovMessageSource.getMessage("success.common.msg") : egovMessageSource.getMessage("fail.request.msg");
-            int res = fileCheck ? ResponseCode.SUCCESS.getCode() : ResponseCode.SERVER_ERROR.getCode();
-
-            resultVO.setResultCode(res);
-            resultVO.setResultCodeInfo(status);
-            resultVO.setResultMessage(message);
-            if (fileCheck) {
-                Map<String, Object> resultMap = new HashMap<>();
-                resultMap.put("fileUrl", fileUrl);
-                resultVO.setResult(resultMap);
-            }
+            String fileUrl = generateContentHtml(conSeq);
+            ResultHelper.setSuccess(resultVO, "success.common.msg", egovMessageSource);
+            resultVO.setResult(Map.of("fileUrl", fileUrl));
         } catch (Exception e) {
-            ResultHelper.setFailResult(resultVO, "contentTimeCheck", e, egovMessageSource);
+            ResultHelper.setFailResult(resultVO, "selectContentPreview", e, egovMessageSource);
         }
         return resultVO;
     }
@@ -231,47 +218,126 @@ public class ContentDetailFileInfoManageController {
             if (!AuthHelper.isAuthenticated(resultVO)) return resultVO;
 
 
-            List<ScheduleInfo> schedule = scheduleInfoManageService.selectScheduleConSeqList(conSeq);
-
-            for (int i = 0; i < schedule.size(); i++){
-
-
-                int ret_result =0;
-                ret_result = SendHistory.deleteContentSendHistoryInfoManage(schedule.get(i).getSchCode());
-                ContentSendHistoryInfo sendHistory = new ContentSendHistoryInfo();
-                List<GroupDidInfoVO> resultLst = didInfo.selectGroupInfoManageListByPagination(schedule.get(i).getGroupCode());
-
-                //단말기 전송할 구문 넣기
-                for (int a = 0 ; a < resultLst.size() ; a++    )
-                {
-                    sendHistory.setDidId(resultLst.get(a).getDidId().toString() );
-                    sendHistory.setHisSeq("");
-                    sendHistory.setSchCode(schedule.get(i).getSchCode());
-                    ret_result = SendHistory.insertContentSendHistoryInfoManage(sendHistory);
-                    if (  ret_result == 0 ){
-                        log.error("단말단 개별 인서트 애러");
-                    }
-                }
-            }
-
-
-            String status =  Globals.STATUS_SUCCESS;
-            String message =   egovMessageSource.getMessage("success.common.msg") ;
-            int res = ResponseCode.SUCCESS.getCode();
-
-            resultVO.setResultCode(res);
-            resultVO.setResultCodeInfo(status);
-            resultVO.setResultMessage(message);
+            sendHistory.resendContentSchedules(conSeq);
+            ResultHelper.setSuccess(resultVO, "success.common.msg", egovMessageSource);
         } catch (Exception e) {
-            ResultHelper.setFailResult(resultVO, "contentTimeCheck", e, egovMessageSource);
+            ResultHelper.setFailResult(resultVO, "selectContentScheduleSend", e, egovMessageSource);
         }
         return resultVO;
     }
 
 
 
+    @Operation(summary = "라이브러리 파일 일괄 추가 및 콘텐츠 재전송")
+    @PostMapping("/attachAndPublish.do")
+    public ResultVO attachAndPublish(@RequestBody AttachAndPublishRequest request) {
+        ResultVO resultVO = new ResultVO();
+        if (!AuthHelper.isAuthenticated(resultVO)) return resultVO;
+        if (request.atchFileId() == null || request.atchFileId().isBlank()
+                || request.conSeqs() == null || request.conSeqs().isEmpty()
+                || request.conSeqs().stream().anyMatch(conSeq -> conSeq == null || !conSeq.matches("[1-9][0-9]*"))) {
+            ResultHelper.setCudResult(resultVO, ResponseCode.INPUT_CHECK_ERROR.getCode(), Globals.STATUS_FAIL,
+                    "첨부파일과 대상 콘텐츠를 선택해 주세요.");
+            return resultVO;
+        }
+
+        try {
+            LoginVO login = AuthHelper.getLoginVO();
+            if (!conFileinfo.canAttachLibraryFile(request.atchFileId(), login)) {
+                ResultHelper.setCudResult(resultVO, ResponseCode.INPUT_CHECK_ERROR.getCode(), Globals.STATUS_FAIL,
+                        "선택한 파일이 없거나 접근 권한이 없습니다.");
+                return resultVO;
+            }
+            List<String> targets = request.conSeqs().stream().distinct().toList();
+            Set<String> accessible = new HashSet<>(contentMuti.selectAccessibleContentSeqs(
+                    targets, login.getRoleId(), login.getPartId(), login.getCenterId()));
+            List<AttachAndPublishResult> results = attachAndPublishContents(targets, accessible, request.atchFileId());
+            ResultHelper.setSuccess(resultVO, results, Globals.JSON_RETURN_RESULT_LIST);
+        } catch (Exception e) {
+            ResultHelper.setFailResult(resultVO, "attachAndPublish", e, egovMessageSource);
+        }
+        return resultVO;
+    }
+
+    private List<AttachAndPublishResult> attachAndPublishContents(
+            List<String> targets, Set<String> accessible, String atchFileId) {
+        Map<String, String> statuses = new HashMap<>();
+        List<String> toGenerate = new ArrayList<>();
+        for (String conSeq : targets) {
+            String failure = accessible.contains(conSeq) ? attachContentFile(conSeq, atchFileId) : "NOT_AVAILABLE";
+            if (failure == null) {
+                toGenerate.add(conSeq);
+            } else {
+                statuses.put(conSeq, failure);
+            }
+        }
+
+        // 연결된 다음 콘텐츠도 이번에 생성한다면 최초 생성 파일명까지 함께 맞춘다.
+        String generationDate = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+        Set<String> batchTargets = Set.copyOf(toGenerate);
+        Map<String, String> newHtmlDependencies = new HashMap<>();
+        Set<String> generated = new LinkedHashSet<>();
+        for (String conSeq : toGenerate) {
+            try {
+                generateContentHtml(conSeq, batchTargets, generationDate, newHtmlDependencies);
+                generated.add(conSeq);
+            } catch (Exception e) {
+                log.error("콘텐츠 {} HTML 생성 실패", conSeq, e);
+                statuses.put(conSeq, "GENERATION_FAILED");
+            }
+        }
+        for (String conSeq : generated) {
+            statuses.put(conSeq, hasFailedHtmlDependency(conSeq, newHtmlDependencies, generated)
+                    ? "DEPENDENCY_FAILED"
+                    : resendContent(conSeq));
+        }
+        return targets.stream()
+                .map(conSeq -> new AttachAndPublishResult(conSeq, statuses.get(conSeq)))
+                .toList();
+    }
+
+    private boolean hasFailedHtmlDependency(String conSeq, Map<String, String> dependencies, Set<String> generated) {
+        Set<String> visited = new HashSet<>();
+        String nextSeq = dependencies.get(conSeq);
+        while (nextSeq != null && visited.add(nextSeq)) {
+            if (!generated.contains(nextSeq)) return true;
+            nextSeq = dependencies.get(nextSeq);
+        }
+        return false;
+    }
+
+    private String attachContentFile(String conSeq, String atchFileId) {
+        try {
+            if (!conFileinfo.attachLibraryFileToFirstPage(conSeq, atchFileId)) {
+                return "NO_PAGE";
+            }
+        } catch (Exception e) {
+            log.error("콘텐츠 {} 파일 연결 실패 (atchFileId={})", conSeq, atchFileId, e);
+            return "ATTACH_FAILED";
+        }
+
+        try {
+            return conFileinfo.selectTimeIntevalNullCheck(conSeq) > 0 ? "TIME_REQUIRED" : null;
+        } catch (Exception e) {
+            log.error("콘텐츠 {} 재생시간 확인 실패", conSeq, e);
+            return "GENERATION_FAILED";
+        }
+    }
+
+    private String resendContent(String conSeq) {
+        try {
+            int queued = sendHistory.resendContentSchedules(conSeq);
+            if (queued < 0) return "NO_SCHEDULE";
+            if (queued == 0) return "NO_DEVICE";
+            return "PENDING";
+        } catch (Exception e) {
+            log.error("콘텐츠 {} 스케줄 재전송 등록 실패", conSeq, e);
+            return "SEND_FAILED";
+        }
+    }
+
 	@Operation(summary = "상세페이지에 파일 연결 등록",
-                description = "동영상/음원 파일이면 실제 재생시간으로 timeInterval을 보정하고, 상세페이지 총 재생시간을 갱신합니다."
+                description = "파일에 저장된 재생시간을 송출시간에 적용하고, 상세페이지 총 재생시간을 갱신합니다."
     )
 	@PostMapping("/insert.do")
 	public ResultVO insertContentReg(@RequestBody ContentDetailFileInfo vo, HttpServletRequest request) throws Exception {
@@ -420,55 +486,56 @@ public class ContentDetailFileInfoManageController {
 	}
 
 
-    // 성공 시 생성된 파일의 upload 루트 기준 상대경로(= 파일명)를 반환한다.
-    // 화면 HTML은 업로드 미디어와 달리 upload 루트(webapp/upload)에 바로 생성한다 —
-    // 같은 폴더의 css/js/silence.mp3를 참조하고, 장비도 /upload/{CON_FILE}로 내려받기 때문.
-    public String ContentFileCreate (String htmlFile,
-                                      String conSeq){
-        try{
-            Path rootPath = Paths.get(filePath);
-            Path dirPath = rootPath;
-            if (!Files.exists(dirPath)) {
-                Files.createDirectories(dirPath);
-            }
-            ensurePreviewAssets(rootPath);
-
-            String fileName = "";
-            String existing = contentMuti.selectContentFileInfo(conSeq);
-
-            // 최초 생성(CON_FILE 미존재)이면 null/'N' — 둘 다 새 파일명으로 처리
-            if (existing != null && !"N".equals(existing)) {
-                fileName = Paths.get(existing).getFileName().toString();
-            } else {
-                String currentDate = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-                fileName = currentDate + "_" + conSeq + ".html";
-            }
-
-            // 재생성 시 기존 내용 뒤에 이어 붙지 않도록 덮어쓰기(TRUNCATE_EXISTING)
-            Path filePathObj = dirPath.resolve(fileName);
-            try (BufferedWriter fw = Files.newBufferedWriter(filePathObj,
-                                                            StandardCharsets.UTF_8,
-                                                            StandardOpenOption.CREATE,
-                                                            StandardOpenOption.TRUNCATE_EXISTING)) {
-                fw.write(htmlFile);
-                fw.flush();
-            }
-
-            // DB는 varchar(30)라 파일명만 저장(기존 관례 유지) — 실제 폴더 경로는 반환값으로만 전달
-            ContentMutiInfo vo = new ContentMutiInfo();
-            vo.setConSeq(conSeq);
-            vo.setConFile(fileName);
-
-            int ret = contentMuti.updateContentMutiFile(vo);
-            if (ret <= 0) {
-                return null;
-            }
-            return fileName;
-        }catch(Exception e){
-            log.error("CREATE HTML FILE ERROR:" + e.toString()  );
-        }
-        return null;
+    private String generateContentHtml(String conSeq) throws Exception {
+        return generateContentHtml(conSeq, Set.of(), LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE), Map.of());
     }
+
+    private String generateContentHtml(String conSeq, Set<String> batchTargets, String generationDate,
+                                       Map<String, String> newHtmlDependencies) throws Exception {
+        // 같은 콘텐츠의 HTML을 여러 요청이 동시에 덮어쓰지 않도록 한다.
+        synchronized (htmlLocks.get(Math.floorMod(conSeq.hashCode(), htmlLocks.size()))) {
+            String serverHtml = renderContentHtml(conSeq, "S", batchTargets, generationDate, newHtmlDependencies);
+            String localHtml = renderContentHtml(conSeq, "L", batchTargets, generationDate, newHtmlDependencies);
+            Path root = Files.createDirectories(Paths.get(filePath));
+            ensurePreviewAssets(root);
+            String serverFile = contentHtmlFileName(contentMuti.selectContentFileInfo(conSeq),
+                    defaultHtmlFileName(conSeq, "S", generationDate));
+            String localFile = contentHtmlFileName(contentMuti.selectContentFileInfoLocal(conSeq),
+                    defaultHtmlFileName(conSeq, "L", generationDate));
+
+            writeContentHtml(root.resolve(serverFile), serverHtml);
+            writeContentHtml(root.resolve(localFile), localHtml);
+            contentMuti.updateGeneratedContentFiles(conSeq, serverFile, localFile);
+            return serverFile;
+        }
+    }
+
+    private String defaultHtmlFileName(String conSeq, String playGubun, String generationDate) {
+        return generationDate + "_" + conSeq + ("L".equals(playGubun) ? "_local.html" : ".html");
+    }
+
+    private String contentHtmlFileName(String existing, String fallback) {
+        return hasHtmlFileName(existing) ? Paths.get(existing).getFileName().toString() : fallback;
+    }
+
+    private boolean hasHtmlFileName(String fileName) {
+        return fileName != null && !fileName.isBlank() && !"N".equals(fileName);
+    }
+
+    private void writeContentHtml(Path target, String html) throws IOException {
+        Path temporaryFile = Files.createTempFile(target.getParent(), ".content-", ".tmp");
+        try {
+            Files.writeString(temporaryFile, html, StandardCharsets.UTF_8);
+            try {
+                Files.move(temporaryFile, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temporaryFile, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporaryFile);
+        }
+    }
+
     // 생성 HTML("S")은 /upload/jquery-2.2.4.min.js, /upload/silence.mp3를 참조한다(= filePath 루트).
     // 서버마다 upload 폴더(filePath)가 달라 파일이 빠져 있으면 401/404로 화면이 안 뜨므로,
     // 없을 때만 클래스패스(resources/preview)에서 복사해 둔다.
@@ -490,7 +557,8 @@ public class ContentDetailFileInfoManageController {
         }
     }
 
-    public String conPageDetail(String conSeq, String playGubun) {
+    private String renderContentHtml(String conSeq, String playGubun, Set<String> batchTargets, String generationDate,
+                                     Map<String, String> newHtmlDependencies) {
         StringBuilder htmlPage = new StringBuilder();
 
         try {
@@ -774,15 +842,22 @@ public class ContentDetailFileInfoManageController {
             htmlPage.append("    }\r\n");
             htmlPage.append("</script>\r\n");
 
-            if (vo_info.getConNextSeq() != null && !vo_info.getConNextSeq().isEmpty() && !"0".equals(vo_info.getConNextSeq())) {
+            String nextSeq = vo_info.getConNextSeq();
+            if (nextSeq != null && !nextSeq.isEmpty() && !"0".equals(nextSeq)) {
                 htmlPage.append("<script type='text/javascript'> \r\n");
                 String pageUrl = "";
                 if ("L".equals(playGubun)) {
-                    pageUrl = contentMuti.selectContentFileInfoLocal(vo_info.getConNextSeq());
+                    pageUrl = contentMuti.selectContentFileInfoLocal(nextSeq);
                 } else {
-                    pageUrl = contentMuti.selectContentFileInfo(vo_info.getConNextSeq());
+                    pageUrl = contentMuti.selectContentFileInfo(nextSeq);
                 }
-                String pageTime = contentMuti.selectMaxTimeInterval(vo_info.getConNextSeq());
+                if (batchTargets.contains(nextSeq)) {
+                    newHtmlDependencies.put(conSeq, nextSeq);
+                    if (!hasHtmlFileName(pageUrl)) {
+                        pageUrl = defaultHtmlFileName(nextSeq, playGubun, generationDate);
+                    }
+                }
+                String pageTime = contentMuti.selectMaxTimeInterval(nextSeq);
                 int timeoutSec = (pageTime != null && !pageTime.isEmpty()) ? Integer.parseInt(pageTime) * 1000 : 0;
 
                 htmlPage.append("setTimeout('nextPage()', ").append(timeoutSec).append(");\r\n");
@@ -851,58 +926,9 @@ public class ContentDetailFileInfoManageController {
             htmlPage.append("</html>\r\n");
 
         } catch (Exception e) {
-            htmlPage.append(" 페이지 애러:").append(e.toString());
-            e.printStackTrace();
+            throw new IllegalStateException("콘텐츠 " + conSeq + " HTML 렌더링에 실패했습니다.", e);
         }
 
         return htmlPage.toString();
-    }
-    // 성공 시 생성된 파일의 upload 루트 기준 상대경로를 반환(ContentFileCreate와 동일한 이유로
-    // DB에는 파일명만 저장).
-    public String ContentFileCreateLocal(String htmlFile, String conSeq) {
-        try {
-
-            String existing = contentMuti.selectContentFileInfoLocal(conSeq);
-
-            // ContentFileCreate와 동일하게 upload 루트(webapp/upload)에 바로 생성한다.
-            Path dirPath = Paths.get(filePath);
-            if (!Files.exists(dirPath)) {
-                Files.createDirectories(dirPath);
-            }
-
-            String fileName;
-            if (existing != null && !"N".equals(existing)) {
-                fileName = Paths.get(existing).getFileName().toString();
-            } else {
-                log.info("conSeq pre: {}", conSeq);
-                String currentDate = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-                fileName = currentDate + "_" + conSeq + "_local.html";
-                log.info("fileName Pre: {}", fileName);
-            }
-
-            Path filePathObj = dirPath.resolve(fileName);
-
-            // Try-with-resources 및 UTF-8 인코딩 명시
-            try (BufferedWriter fw = Files.newBufferedWriter(filePathObj, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)) {
-                fw.write(htmlFile);
-                fw.flush();
-            }
-
-            // DB는 varchar(30)라 파일명만 저장 — 실제 폴더 경로는 반환값으로만 전달
-            ContentMutiInfo vo = new ContentMutiInfo();
-            vo.setConSeq(conSeq);
-            log.debug("fileName: {}", fileName);
-            vo.setConLocalfile(fileName);
-
-            int ret = contentMuti.updateContentMutiFileLocal(vo);
-            if (ret <= 0) {
-                return null;
-            }
-            return fileName;
-
-        } catch (Exception e) {
-            log.error("CREATE HTML FILE ERROR: {}", e.toString());
-            return null;
-        }
     }
 }

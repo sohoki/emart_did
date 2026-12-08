@@ -211,6 +211,7 @@ const URL = {
     //콘텐츠 상세페이지-파일 연결(편성) 관리
     CON_DETAIL_FILE_LIST: "/api/backoffice/sub/conManage/detailFile/list.do",
     CON_DETAIL_FILE_INSERT: "/api/backoffice/sub/conManage/detailFile/insert.do",
+    CON_DETAIL_FILE_ATTACH_AND_PUBLISH: "/api/backoffice/sub/conManage/detailFile/attachAndPublish.do",
     CON_DETAIL_FILE_INFO: "/api/backoffice/sub/conManage/detailFile",
     CON_DETAIL_FILE_ORDER_UPDATE: "/api/backoffice/sub/conManage/detailFile/orderUpdate.do",
     CON_DETAIL_FILE_TIME_UPDATE: "/api/backoffice/sub/conManage/detailFile/timeIntervalUpdateAndSum.do",

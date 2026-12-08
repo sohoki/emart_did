@@ -78,7 +78,34 @@
         FROM TB_CONTENTFILEINFO A
                  JOIN TB_CONDETAIL B ON A.CON_SEQ = B.CON_SEQ
         WHERE A.CON_SEQ = #{conSeq}::numeric
-          AND A.TIME_INTERVAL IS NULL
+          AND NULLIF(BTRIM(A.TIME_INTERVAL), '') IS NULL
+    </select>
+
+    <select id="selectConfiguredPageCountForUpdate" resultType="java.lang.String">
+        SELECT COALESCE(NULLIF(BTRIM(C.CODE_DC), ''), '1')
+        FROM TB_CONTENTMUTIL A
+        LEFT JOIN COMTCCMMNDETAILCODE C ON C.CODE = A.CON_SCREEN
+        WHERE A.CON_SEQ = #{conSeq}::numeric
+        FOR UPDATE OF A
+    </select>
+
+    <select id="selectFirstDetailSeqForUpdate" resultType="java.lang.String">
+        SELECT DETAIL_SEQ
+        FROM TB_CONDETAIL
+        WHERE CON_SEQ = #{conSeq}::numeric
+        ORDER BY CAST(NULLIF(BTRIM(DETAIL_ORDER), '') AS NUMERIC), DETAIL_SEQ
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <select id="selectNextFileOrderUnlessAttached" resultType="java.lang.Integer">
+        SELECT CASE
+            WHEN COUNT(*) FILTER (WHERE ATCH_FILE_ID = #{atchFileId}) > 0 THEN NULL
+            ELSE COALESCE(MAX(CAST(NULLIF(BTRIM(FILE_ORDER), '') AS INTEGER)), 0) + 1
+        END
+        FROM TB_CONTENTFILEINFO
+        WHERE CON_SEQ = #{conSeq}::numeric
+          AND DETAIL_SEQ = #{detailSeq}::numeric
     </select>
 
     <select id="selectDetailContentSumTime" resultType="java.lang.String">

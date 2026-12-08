@@ -27,6 +27,13 @@ public class ContentMutimanageService {
 		return conMulti.selectContentMutiInfoManageListByPagination(searchVO);
 	}
 
+	public List<String> selectAccessibleContentSeqs(List<String> conSeqs, String authorCode, String groupId, String centerId) {
+		if (conSeqs.isEmpty()) {
+			return List.of();
+		}
+		return conMulti.selectAccessibleContentSeqs(conSeqs, authorCode, groupId, centerId);
+	}
+
 	
 	public int selectContentMutiInfoManageListTotCnt_S(
 			ContentMutiInfoVO searchVO) throws Exception {
@@ -107,17 +114,16 @@ public class ContentMutimanageService {
 		return conMulti.deleteContentMutiInfoManage(conSeq);
 	}
 
-    @Transactional(readOnly = false)
-	public int updateContentMutiFile(ContentMutiInfo vo) throws Exception {
-		// TODO Auto-generated method stub
-		return conMulti.updateContentMutiFile(vo);
-	}
-
-    @Transactional(readOnly = false)
-	public int updateContentMutiFileLocal(ContentMutiInfo vo) throws Exception {
-		// TODO Auto-generated method stub
-		return conMulti.updateContentMutiFileLocal(vo);
-	}
+    @Transactional(rollbackFor = Exception.class)
+    public void updateGeneratedContentFiles(String conSeq, String serverFile, String localFile) {
+        ContentMutiInfo content = new ContentMutiInfo();
+        content.setConSeq(conSeq);
+        content.setConFile(serverFile);
+        content.setConLocalfile(localFile);
+        if (conMulti.updateContentMutiFile(content) != 1 || conMulti.updateContentMutiFileLocal(content) != 1) {
+            throw new IllegalStateException("생성한 콘텐츠 HTML 파일 정보를 저장하지 못했습니다.");
+        }
+    }
 
 	
 

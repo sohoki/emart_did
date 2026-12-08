@@ -1,6 +1,30 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.common.backoffice.sts.cnt.mapper.ContentMutiInfoManagerMapper">
+    <sql id="contentAccessConditions">
+        <if test="authorCode != 'ROLE_ADMIN' and authorCode != 'ROLE_ANONYMOUS'">
+            <choose>
+                <when test="authorCode == 'ROLE_DID_ADMIN' or authorCode == 'ROLE_MUSIC_ADMIN'">
+                    AND A.GROUP_ID IN (
+                        WITH RECURSIVE cte AS (
+                            SELECT GROUP_ID, PARENT_GROUP_ID
+                            FROM LETTNAUTHORGROUPINFO
+                            WHERE GROUP_ID = #{groupId}
+                            UNION ALL
+                            SELECT g.GROUP_ID, g.PARENT_GROUP_ID
+                            FROM LETTNAUTHORGROUPINFO g
+                            JOIN cte ON g.PARENT_GROUP_ID = cte.GROUP_ID
+                        )
+                        SELECT GROUP_ID FROM cte
+                    )
+                </when>
+                <otherwise>
+                    AND A.CENTER_ID = #{centerId}
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
     <select id="selectContentMutiInfoManageListByPagination" resultType="ContentMutiInfoVO">
         <!-- 그리드 헤더 정렬: sortField는 아래 화이트리스트만 허용, 방향은 ASC/DESC 고정값만 사용 -->
         <bind name="sortDir" value="sortOrder == 'asc' ? 'ASC' : 'DESC'"/>
@@ -32,30 +56,7 @@
             FROM TB_CONTENTMUTIL A
             JOIN LETTCCMMNDETAILCODE B ON A.CON_TYPE = B.CODE
             WHERE 1=1
-            <!-- 통합관리자(DID/MUSIC ADMIN): 로그인 사용자 부서 + 하위 부서 전체
-                 그 외(이용자 등): 본인 점포(CENTER_ID)에 등록된 화면만 -->
-            <if test="authorCode != 'ROLE_ADMIN' and authorCode != 'ROLE_ANONYMOUS'">
-                <choose>
-                    <when test="authorCode == 'ROLE_DID_ADMIN' or authorCode == 'ROLE_MUSIC_ADMIN'">
-                        AND A.GROUP_ID IN
-                        (
-                        WITH RECURSIVE cte AS (
-                        SELECT GROUP_ID, PARENT_GROUP_ID
-                        FROM LETTNAUTHORGROUPINFO
-                        WHERE GROUP_ID = #{groupId}
-                        UNION ALL
-                        SELECT g.GROUP_ID, g.PARENT_GROUP_ID
-                        FROM LETTNAUTHORGROUPINFO g
-                        JOIN cte ON g.PARENT_GROUP_ID = cte.GROUP_ID
-                        )
-                        SELECT GROUP_ID FROM cte
-                        )
-                    </when>
-                    <otherwise>
-                        AND A.CENTER_ID = #{centerId}
-                    </otherwise>
-                </choose>
-            </if>
+            <include refid="contentAccessConditions"/>
             <if test="searchKeyword != ''">
                 <choose>
                     <when test="searchCondition == 'conNm'">
@@ -91,29 +92,7 @@
         FROM TB_CONTENTMUTIL A
         JOIN LETTCCMMNDETAILCODE B ON A.CON_TYPE = B.CODE
         WHERE 1=1
-        <!-- 목록 쿼리와 동일 조건: 통합관리자 = 부서 + 하위 부서, 그 외 = 본인 점포 -->
-        <if test="authorCode != 'ROLE_ADMIN' and authorCode != 'ROLE_ANONYMOUS'">
-            <choose>
-                <when test="authorCode == 'ROLE_DID_ADMIN' or authorCode == 'ROLE_MUSIC_ADMIN'">
-                    AND A.GROUP_ID IN
-                    (
-                    WITH RECURSIVE cte AS (
-                    SELECT GROUP_ID, PARENT_GROUP_ID
-                    FROM LETTNAUTHORGROUPINFO
-                    WHERE GROUP_ID = #{groupId}
-                    UNION ALL
-                    SELECT g.GROUP_ID, g.PARENT_GROUP_ID
-                    FROM LETTNAUTHORGROUPINFO g
-                    JOIN cte ON g.PARENT_GROUP_ID = cte.GROUP_ID
-                    )
-                    SELECT GROUP_ID FROM cte
-                    )
-                </when>
-                <otherwise>
-                    AND A.CENTER_ID = #{centerId}
-                </otherwise>
-            </choose>
-        </if>
+        <include refid="contentAccessConditions"/>
         <if test="searchKeyword != ''">
             <choose>
                 <when test="searchCondition == 'conNm'">
@@ -140,6 +119,16 @@
         <if test="conType != null">
             AND A.CON_TYPE = #{conType}::numeric
         </if>
+    </select>
+
+    <select id="selectAccessibleContentSeqs" resultType="string">
+        SELECT CAST(A.CON_SEQ AS VARCHAR)
+        FROM TB_CONTENTMUTIL A
+        WHERE CAST(A.CON_SEQ AS VARCHAR) IN
+        <foreach collection="conSeqs" item="conSeq" open="(" separator="," close=")">
+            #{conSeq}
+        </foreach>
+        <include refid="contentAccessConditions"/>
     </select>
 
     <select id="selectDIDContentLst" resultType="ContentMutiInfoVO">

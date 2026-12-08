@@ -5,41 +5,21 @@ import URL from '@/constants/URL.jsx';
 
 const PAGE_UNIT = 10;
 
-// 화면(콘텐츠) 1페이지에 파일 1건 추가 — 편성 화면(ContentDetailEditorPage)의 handleAddFile과 같은 규칙.
-// 목록 API의 conScreen은 코드명이라 상세 조회로 코드값을 받아 1페이지(detailSeq)를 찾는다.
-// 반환값: 'ADDED' | 'DUPLICATE'(이미 배치됨) | 'NO_PAGE'(페이지 없음)
-const addFileToFirstPage = async (conSeq, file) => {
-    const infoRes = await fnAjaxFetch({ url: `${URL.CON_MUTI_INFO}/${conSeq}.do`, method: 'GET', showLoading: false });
-    const conScreen = infoRes?.data?.result?.result?.conScreen;
-
-    const pageRes = await fnAjaxFetch({
-        url: URL.CON_MUTI_DETAIL_COMBO, method: 'GET',
-        param: { code: conScreen, conSeq }, showLoading: false,
-    });
-    const detailSeq = pageRes?.data?.result?.resultList?.[0]?.detailSeq;
-    if (!detailSeq) return 'NO_PAGE';
-
-    const fileRes = await fnAjaxFetch({
-        url: URL.CON_DETAIL_FILE_LIST, method: 'GET',
-        param: { conSeq, detailSeq }, showLoading: false,
-    });
-    const fileList = fileRes?.data?.result?.resultList ?? [];
-    if (fileList.some((f) => f.atchFileId === file.atchFileId)) return 'DUPLICATE';
-
-    // 이미지는 기본 10초, 동영상/음원은 파일 재생시간을 송출시간으로 사용
-    const timeInterval = file.mediaType === 'IMAGE' ? '10' : (file.playTime || '');
-    await fnAjaxFetch({
-        url: URL.CON_DETAIL_FILE_INSERT, method: 'POST', showLoading: false,
-        data: {
-            conSeq, detailSeq, atchFileId: file.atchFileId, fileOrder: String(fileList.length + 1),
-            ...(timeInterval ? { timeInterval } : {}),
-        },
-    });
-    return 'ADDED';
+const RESULT_LABELS = {
+    PENDING: '화면 생성 완료 · 스케줄 전송 대기',
+    NO_SCHEDULE: '화면 생성 완료 · 연결된 스케줄 없음',
+    NO_DEVICE: '화면 생성 완료 · 전송 대상 단말기 없음',
+    GENERATION_FAILED: '파일 추가 완료 · 화면 생성 실패',
+    DEPENDENCY_FAILED: '연결된 다음 콘텐츠의 화면 생성 실패 · 전송 보류',
+    SEND_FAILED: '화면 생성 완료 · 스케줄 전송 등록 실패',
+    ATTACH_FAILED: '파일 추가 실패',
+    NOT_AVAILABLE: '콘텐츠가 없거나 접근 권한이 없습니다',
+    NO_PAGE: '파일을 추가할 페이지 없음',
+    TIME_REQUIRED: '파일 추가 완료 · 재생시간 확인 필요',
 };
+const COMPLETE_STATUSES = new Set(['PENDING', 'NO_SCHEDULE']);
 
-// 파일 상세정보 모달 우측 — 콘텐츠(화면 구성) 검색 후 체크한 화면들의 1페이지에 이 파일을 추가한다.
-const ContentPickPanel = ({ file }) => {
+const ContentPickPanel = ({ atchFileId }) => {
     const [keyword, setKeyword] = useState('');
     const [list, setList] = useState([]);
     const [totalCnt, setTotalCnt] = useState(0);
@@ -76,7 +56,7 @@ const ContentPickPanel = ({ file }) => {
     const toggleCheck = (row) => {
         setChecked((prev) => {
             const next = { ...prev };
-            if (next[row.conSeq]) delete next[row.conSeq];
+            if (Object.hasOwn(next, row.conSeq)) delete next[row.conSeq];
             else next[row.conSeq] = row.conNm;
             return next;
         });
@@ -89,36 +69,58 @@ const ContentPickPanel = ({ file }) => {
             return;
         }
         const confirm = await Swal.fire({
-            icon: 'question', title: '콘텐츠에 추가',
-            text: `선택한 ${targets.length}개 콘텐츠의 1페이지에 이 파일을 추가하시겠습니까?`,
-            showCancelButton: true, confirmButtonText: '예', cancelButtonText: '아니오',
+            icon: 'question', title: '콘텐츠에 파일 추가',
+            text: `선택한 ${targets.length}개 콘텐츠의 1페이지에 파일을 추가하고 화면을 생성합니다. 연결된 스케줄이 있으면 단말기 전송을 등록합니다.`,
+            showCancelButton: true, confirmButtonText: '추가', cancelButtonText: '취소',
         });
         if (!confirm.isConfirmed) return;
 
         setRegistering(true);
-        const result = { ADDED: [], DUPLICATE: [], NO_PAGE: [], FAIL: [] };
+        let results;
         try {
-            for (const [conSeq, conNm] of targets) {
-                try {
-                    result[await addFileToFirstPage(conSeq, file)].push(conNm);
-                } catch {
-                    result.FAIL.push(conNm);
-                }
+            const res = await fnAjaxFetch({
+                url: URL.CON_DETAIL_FILE_ATTACH_AND_PUBLISH, method: 'POST', showLoading: false,
+                suppressErrorHandling: true,
+                data: { atchFileId, conSeqs: targets.map(([conSeq]) => conSeq) },
+            });
+            const data = res?.data;
+            results = data?.result?.resultList;
+            if (data?.resultCodeInfo !== 'SUCCESS' || !Array.isArray(results)) {
+                await Swal.fire({ icon: 'error', title: '처리 결과 확인 실패',
+                    text: data?.resultMessage || '콘텐츠 추가 결과를 확인할 수 없습니다.' });
+                return;
             }
+        } catch {
+            await Swal.fire({ icon: 'error', title: '처리 결과 확인 실패',
+                text: '콘텐츠 추가 결과를 확인할 수 없습니다. 선택한 콘텐츠로 다시 시도해 주세요.' });
+            return;
         } finally {
             setRegistering(false);
         }
 
-        setChecked({});
-        const lines = [
-            `추가 완료: ${result.ADDED.length}건`,
-            result.DUPLICATE.length ? `이미 배치됨(건너뜀): ${result.DUPLICATE.join(', ')}` : '',
-            result.NO_PAGE.length ? `페이지 없음: ${result.NO_PAGE.join(', ')}` : '',
-            result.FAIL.length ? `실패: ${result.FAIL.join(', ')}` : '',
-        ].filter(Boolean);
+        const byContent = new Map(results.map((result) => [String(result.conSeq), result]));
+        const retryTargets = [];
+        const resultList = document.createElement('ul');
+        resultList.className = 'list-group list-group-flush text-start';
+        resultList.style.maxHeight = '50vh';
+        resultList.style.overflowY = 'auto';
+        for (const [conSeq, conNm] of targets) {
+            const { status, message } = byContent.get(conSeq) ?? {};
+            const label = RESULT_LABELS[status] ?? '처리 결과를 확인할 수 없음';
+            if (!COMPLETE_STATUSES.has(status)) retryTargets.push([conSeq, conNm]);
+
+            const item = document.createElement('li');
+            item.className = 'list-group-item text-break';
+            const name = document.createElement('strong');
+            name.textContent = conNm || conSeq;
+            const outcome = document.createElement('div');
+            outcome.textContent = message && message !== label ? `${label} · ${message}` : label;
+            item.append(name, outcome);
+            resultList.append(item);
+        }
+        setChecked(Object.fromEntries(retryTargets));
         await Swal.fire({
-            icon: result.FAIL.length ? 'warning' : 'success', title: '콘텐츠 추가 결과',
-            html: lines.join('<br>'),
+            icon: retryTargets.length ? 'warning' : 'success', title: '콘텐츠 추가 결과', html: resultList,
         });
     };
 
@@ -140,8 +142,9 @@ const ContentPickPanel = ({ file }) => {
                     <li key={row.conSeq}>
                         <label style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', margin: 0,
                             fontSize: 13, cursor: 'pointer', borderBottom: '1px solid #e2e8f0',
-                            background: checked[row.conSeq] ? '#eff6ff' : undefined }}>
-                            <input type="checkbox" checked={!!checked[row.conSeq]} onChange={() => toggleCheck(row)} />
+                            background: Object.hasOwn(checked, row.conSeq) ? '#eff6ff' : undefined }}>
+                            <input type="checkbox" checked={Object.hasOwn(checked, row.conSeq)}
+                                onChange={() => toggleCheck(row)} disabled={registering} />
                             <span style={{ flex: 1, wordBreak: 'break-all' }}>{row.conNm}</span>
                             <span style={{ color: '#64748b', whiteSpace: 'nowrap', fontSize: 12 }}>{row.conScreen}</span>
                         </label>
@@ -159,8 +162,8 @@ const ContentPickPanel = ({ file }) => {
             </div>
 
             <button type="button" className="btn btn-primary btn-default__blue"
-                onClick={handleRegister} disabled={registering || checkedCnt === 0}>
-                {registering ? '추가 중...' : `체크한 콘텐츠에 추가 (${checkedCnt})`}
+                onClick={handleRegister} disabled={registering || checkedCnt === 0} aria-busy={registering}>
+                {registering ? '파일 추가 및 화면 반영 중…' : `체크한 콘텐츠에 추가 (${checkedCnt})`}
             </button>
         </div>
     );
