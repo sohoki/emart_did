@@ -111,6 +111,13 @@
         WHERE DETAIL_SEQ = #{detailSeq}
     </update>
 
+    <select id="lockContentDetail" resultType="string">
+        SELECT DETAIL_SEQ
+        FROM TB_CONDETAIL
+        WHERE DETAIL_SEQ = #{detailSeq}::numeric
+        FOR UPDATE
+    </select>
+
     <update id="updateContentDetailTimeManage">
         UPDATE TB_CONDETAIL SET
             TIME_INTERVAL =

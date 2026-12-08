@@ -73,6 +73,7 @@ public class ContentDetailFileInfoManageService  {
 
     @Transactional(rollbackFor = Exception.class)
     public boolean attachLibraryFileToFirstPage(String conSeq, String atchFileId) throws Exception {
+        ContentFileInfoVO file = fileLibrary.lockAndSelectLibraryFile(atchFileId);
         // Lock the parent before creating its first pages, even when there is no page to lock yet.
         String configuredPageCount = contentFileDetail.selectConfiguredPageCountForUpdate(conSeq);
         if (configuredPageCount == null) {
@@ -94,11 +95,6 @@ public class ContentDetailFileInfoManageService  {
                 }
             }
             detailSeq = contentFileDetail.selectFirstDetailSeqForUpdate(conSeq);
-        }
-
-        ContentFileInfoVO file = fileLibrary.selectFileDetail(atchFileId);
-        if (file == null) {
-            throw new IllegalArgumentException("등록된 파일을 찾을 수 없습니다.");
         }
 
         ContentDetailFileInfo attachment = new ContentDetailFileInfo();
@@ -138,8 +134,8 @@ public class ContentDetailFileInfoManageService  {
 
     @Transactional(readOnly = false)
     public int insertContentDetailFileManage(ContentDetailFileInfo vo) throws Exception {
-        ContentFileInfoVO file = fileLibrary.selectFileDetail(vo.getAtchFileId());
-        if (file != null && "IMAGE".equals(file.getMediaType())) {
+        ContentFileInfoVO file = fileLibrary.lockAndSelectLibraryFile(vo.getAtchFileId());
+        if ("IMAGE".equals(file.getMediaType())) {
             vo.setTimeInterval(getLibraryPlaybackTime(file));
         }
         return contentFileDetail.insertContentDetailFileManage(vo);
@@ -148,7 +144,7 @@ public class ContentDetailFileInfoManageService  {
     @Transactional(readOnly = false)
 	public int updateContentDetailFileManage(ContentDetailFileInfo vo)
 			throws Exception {
-		// TODO Auto-generated method stub
+		fileLibrary.lockAndSelectLibraryFile(vo.getAtchFileId());
 		return contentFileDetail.updateContentDetailFileManage(vo);
 	}
 

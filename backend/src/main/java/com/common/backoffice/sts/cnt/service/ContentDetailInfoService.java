@@ -111,7 +111,10 @@ public class ContentDetailInfoService {
 
     @Transactional(readOnly = false)
 	public int updateContentDetailTimeManage(String detailSeq) throws Exception {
-		// TODO Auto-generated method stub
+		// Read the attachments after any concurrent change holding this page lock commits.
+		if (contentDetail.lockContentDetail(detailSeq) == null) {
+			return 0;
+		}
 		return contentDetail.updateContentDetailTimeManage(detailSeq);
 	}
 	

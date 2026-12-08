@@ -35,6 +35,8 @@ public interface ContentFileManagerMapper {
 	public ContentFileInfoVO selectFileDetail (String atchFileId);
 
 	boolean existsVisibleLibraryFile(ContentFileInfoVO searchVO);
+
+	String lockLibraryFile(String atchFileId);
 	
 	public int insertFileManage(ContentFileInfo vo);
 	

@@ -11,6 +11,17 @@ const ContentFileConnModal = lazy(() => import('./components/ContentFileConnModa
 
 const PAGE_UNIT = 24;
 
+const DELETE_RESULT_LABELS = {
+    PENDING: '화면 생성 완료 · 스케줄 전송 대기',
+    NO_SCHEDULE: '화면 생성 완료 · 연결된 스케줄 없음',
+    NO_DEVICE: '화면 생성 완료 · 전송 대상 단말기 없음',
+    TIME_REQUIRED: '재생시간 확인 필요 · 화면 생성 및 스케줄 전송 보류',
+    GENERATION_FAILED: '화면 생성 실패',
+    DEPENDENCY_FAILED: '다음 콘텐츠의 화면 생성 실패 · 스케줄 전송 보류',
+    SEND_FAILED: '화면 생성 완료 · 스케줄 전송 등록 실패',
+};
+const COMPLETE_DELETE_STATUSES = new Set(['PENDING', 'NO_SCHEDULE']);
+
 const INITIAL_SEARCH_FORM = {
     mediaType: '',
     searchKeyword: '',
@@ -41,6 +52,10 @@ function PageIconButton({ icon, title, disabled, onClick }) {
     );
 }
 
+const fetchFileConnections = (atchFileId) => fnAjaxFetch({
+    url: URL.CON_FILE_CONN_CHECK, method: 'GET', param: { atchFileId }, suppressErrorHandling: true,
+});
+
 // 콘텐츠 파일(이미지/영상/음원) 라이브러리 — 썸네일 갤러리라 content-table 영역은
 // AppAgGrid 대신 카드형 그리드를 그대로 쓴다(DidPicListPage와 동일한 골격 예외 케이스).
 // embedded=true면 다른 화면의 탭 안에 넣어 쓰도록 제목/breadcrumb 영역을 생략한다(문화센터 룸 관리 > 콘텐츠 등록 탭).
@@ -54,9 +69,9 @@ export default function ContentFileLibraryPage({ embedded = false }) {
     // 페이지 이동 시에는 마지막으로 "검색"한 조건을 유지한다(입력 중인 tempParams가 아님)
     const [appliedParams, setAppliedParams] = useState(INITIAL_SEARCH_FORM);
     const [uploadModalOpen, setUploadModalOpen] = useState(false);
-    // 파일 상세정보 모달 대상 { atchFileId, mediaType } / 삭제 불가 시 사용 중 콘텐츠 모달 { fileName, connList }
     const [detailTarget, setDetailTarget] = useState(null);
     const [connTarget, setConnTarget] = useState(null);
+    const [deleting, setDeleting] = useState(false);
 
     const loadList = useCallback(async (params, page = 1) => {
         setLoading(true);
@@ -93,6 +108,12 @@ export default function ContentFileLibraryPage({ embedded = false }) {
         loadList(appliedParams, pageIndex);
     }, [loadList, appliedParams, pageIndex]);
 
+    const reloadAfterDelete = () => {
+        // 마지막 페이지의 마지막 1건을 지우면 빈 페이지가 되므로 한 페이지 앞으로
+        const page = list.length === 1 && pageIndex > 1 ? pageIndex - 1 : pageIndex;
+        loadList(appliedParams, page);
+    };
+
     const handleInputChange = useCallback((e) => {
         const { name, value } = e.target;
         setTempParams((prev) => ({ ...prev, [name]: value }));
@@ -121,23 +142,106 @@ export default function ContentFileLibraryPage({ embedded = false }) {
     };
 
     const handleDelete = async (atchFileId, fileName) => {
-        const result = await Swal.fire({
-            icon: 'question', title: '파일 삭제', text: '이 파일을 삭제하시겠습니까? 사용 중인 콘텐츠가 있으면 먼저 확인해 주세요.',
-            showCancelButton: true, confirmButtonText: '예', cancelButtonText: '아니오',
-        });
-        if (!result.isConfirmed) return;
+        if (deleting) return;
+        setDeleting(true);
+        try {
+            const result = await Swal.fire({
+                icon: 'question', title: '파일 삭제', text: '이 파일을 삭제하시겠습니까? 사용 중인 콘텐츠가 있으면 먼저 확인해 주세요.',
+                showCancelButton: true, confirmButtonText: '예', cancelButtonText: '아니오',
+            });
+            if (!result.isConfirmed) return;
 
-        const connRes = await fnAjaxFetch({ url: URL.CON_FILE_CONN_CHECK, method: 'GET', param: { atchFileId } });
-        const connList = connRes?.data?.result?.resultList ?? [];
-        if (connList.length > 0) {
-            setConnTarget({ fileName, connList });
-            return;
+            const connRes = await fetchFileConnections(atchFileId);
+            const connList = connRes?.data?.result?.resultList;
+            if (connRes?.data?.resultCodeInfo !== 'SUCCESS' || !Array.isArray(connList)) {
+                await Swal.fire({ icon: 'error', title: '사용 중인 콘텐츠 확인 실패',
+                    text: connRes?.data?.resultMessage || '파일을 사용 중인 콘텐츠를 확인할 수 없습니다.' });
+                return;
+            }
+            if (connList.length > 0) {
+                setConnTarget({ atchFileId, fileName, connList });
+                return;
+            }
+
+            const deleteRes = await fnAjaxFetch({ url: `${URL.CON_FILE_INFO}/${atchFileId}.do`, method: 'DELETE',
+                suppressErrorHandling: true });
+            if (deleteRes?.data?.resultCodeInfo === 'SUCCESS') {
+                reloadAfterDelete();
+                return;
+            }
+
+            // 연결 확인 후 다른 작업에서 파일을 편성했을 수 있다.
+            const updated = await fetchFileConnections(atchFileId);
+            const updatedList = updated?.data?.result?.resultList;
+            if (updated?.data?.resultCodeInfo === 'SUCCESS' && Array.isArray(updatedList) && updatedList.length > 0) {
+                setConnTarget({ atchFileId, fileName, connList: updatedList });
+                return;
+            }
+
+            await Swal.fire({ icon: 'error', title: '파일 삭제 실패',
+                text: deleteRes?.data?.resultMessage || '파일 삭제 결과를 확인할 수 없습니다.' });
+        } catch {
+            await Swal.fire({ icon: 'error', title: '처리 결과 확인 실패',
+                text: '파일 삭제 결과를 확인할 수 없습니다. 파일 목록을 다시 확인해 주세요.' });
+        } finally {
+            setDeleting(false);
         }
+    };
 
-        await fnAjaxFetch({ url: `${URL.CON_FILE_INFO}/${atchFileId}.do`, method: 'DELETE' });
-        // 마지막 페이지의 마지막 1건을 지우면 빈 페이지가 되므로 한 페이지 앞으로
-        const page = list.length === 1 && pageIndex > 1 ? pageIndex - 1 : pageIndex;
-        loadList(appliedParams, page);
+    const handleDeleteWithConnections = async () => {
+        if (!connTarget || deleting) return;
+        const { atchFileId, fileName } = connTarget;
+        setDeleting(true);
+        try {
+            const confirmation = await Swal.fire({
+                icon: 'warning', title: '사용 중인 파일 삭제',
+                text: `${fileName} 파일을 라이브러리와 사용 중인 모든 콘텐츠에서 삭제합니다. 변경된 화면을 다시 생성하고 연결된 스케줄의 전송을 등록합니다.`,
+                showCancelButton: true, confirmButtonText: '삭제', cancelButtonText: '취소',
+            });
+            if (!confirmation.isConfirmed) return;
+
+            const res = await fnAjaxFetch({
+                url: URL.CON_FILE_DELETE_WITH_CONNECTIONS, method: 'POST',
+                data: { atchFileId }, showLoading: false, suppressErrorHandling: true,
+            });
+            const data = res?.data;
+            const results = data?.result?.resultList;
+            if (data?.resultCodeInfo !== 'SUCCESS' || !Array.isArray(results)) {
+                await Swal.fire({ icon: 'error', title: '파일 삭제 실패',
+                    text: data?.resultMessage || '파일 삭제 결과를 확인할 수 없습니다.' });
+                return;
+            }
+
+            setConnTarget(null);
+            reloadAfterDelete();
+
+            const resultList = document.createElement('ul');
+            resultList.className = 'list-group list-group-flush text-start';
+            resultList.style.maxHeight = '50vh';
+            resultList.style.overflowY = 'auto';
+            for (const { conSeq, conNm, status } of results) {
+                const item = document.createElement('li');
+                item.className = 'list-group-item text-break';
+                const name = document.createElement('strong');
+                name.textContent = conNm || conSeq;
+                const outcome = document.createElement('div');
+                outcome.textContent = DELETE_RESULT_LABELS[status] ?? '처리 결과를 확인할 수 없음';
+                item.append(name, outcome);
+                resultList.append(item);
+            }
+
+            const needsReview = results.some(({ status }) => !COMPLETE_DELETE_STATUSES.has(status));
+            await Swal.fire({
+                icon: needsReview ? 'warning' : 'success', title: '파일 삭제 완료',
+                html: results.length ? resultList : undefined,
+                confirmButtonText: '확인',
+            });
+        } catch {
+            await Swal.fire({ icon: 'error', title: '처리 결과 확인 실패',
+                text: '파일 삭제 결과를 확인할 수 없습니다. 파일 목록을 다시 확인해 주세요.' });
+        } finally {
+            setDeleting(false);
+        }
     };
 
     return (
@@ -230,6 +334,7 @@ export default function ContentFileLibraryPage({ embedded = false }) {
                                 </button>
                                 <button type="button" className="btn btn-outline-danger btn-outline__gray btn-sm"
                                     style={{ fontSize: 12 }}
+                                    disabled={deleting}
                                     onClick={() => handleDelete(file.atchFileId, file.orignlFileNm)}>삭제</button>
                             </div>
                         </div>
@@ -279,6 +384,8 @@ export default function ContentFileLibraryPage({ embedded = false }) {
                         fileName={connTarget.fileName}
                         connList={connTarget.connList}
                         onClose={() => setConnTarget(null)}
+                        onDelete={embedded ? undefined : handleDeleteWithConnections}
+                        deleting={deleting}
                     />
                 )}
             </Suspense>

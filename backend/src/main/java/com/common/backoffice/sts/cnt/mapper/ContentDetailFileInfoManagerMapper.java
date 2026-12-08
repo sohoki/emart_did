@@ -41,6 +41,10 @@ public interface ContentDetailFileInfoManagerMapper {
 	public int updateContentDetailFileTimeIntervalManage(ContentDetailFileInfo vo);
 	
 	public int deleteContentDetailFileManage(String fileSeq);
+
+	List<String> lockDetailsUsingFile(String atchFileId);
+
+	int deleteAttachmentsByFileId(String atchFileId);
 	
 	
 }

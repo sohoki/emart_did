@@ -335,6 +335,13 @@
         WHERE ATCH_FILE_ID = #{atchFileId}
     </select>
 
+    <select id="lockLibraryFile" resultType="string">
+        SELECT ATCH_FILE_ID
+        FROM LETTNFILEDETAIL
+        WHERE ATCH_FILE_ID = #{atchFileId}
+        FOR UPDATE
+    </select>
+
     <insert id="insertFileManage">
         INSERT INTO LETTNFILEDETAIL
         (
@@ -386,6 +393,7 @@
     <delete id="deleteFileManage">
         DELETE FROM LETTNFILEDETAIL
         WHERE ATCH_FILE_ID = #{atchFileId}
+          AND NOT EXISTS (SELECT 1 FROM TB_CONTENTFILEINFO WHERE ATCH_FILE_ID = #{atchFileId})
     </delete>
 
     <delete id="deleteFileConSeq">

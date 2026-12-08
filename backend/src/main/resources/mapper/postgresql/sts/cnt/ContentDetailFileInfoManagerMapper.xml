@@ -163,4 +163,21 @@
         DELETE FROM TB_CONTENTFILEINFO
         WHERE FILE_SEQ = #{FILE_SEQ}::numeric
     </delete>
+
+    <select id="lockDetailsUsingFile" resultType="string">
+        SELECT D.DETAIL_SEQ
+        FROM TB_CONDETAIL D
+        WHERE EXISTS (
+            SELECT 1
+            FROM TB_CONTENTFILEINFO F
+            WHERE F.DETAIL_SEQ = D.DETAIL_SEQ AND F.ATCH_FILE_ID = #{atchFileId}
+        )
+        ORDER BY D.DETAIL_SEQ
+        FOR UPDATE OF D
+    </select>
+
+    <delete id="deleteAttachmentsByFileId">
+        DELETE FROM TB_CONTENTFILEINFO
+        WHERE ATCH_FILE_ID = #{atchFileId}
+    </delete>
 </mapper>

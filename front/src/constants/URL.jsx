@@ -199,6 +199,7 @@ const URL = {
     CON_FILE_UPLOAD: "/api/backoffice/sub/conManage/file/upload.do",
     CON_FILE_USEYN_BULK: "/api/backoffice/sub/conManage/file/useYnBulk.do",
     CON_FILE_DELETE_BULK: "/api/backoffice/sub/conManage/file/deleteBulk.do",
+    CON_FILE_DELETE_WITH_CONNECTIONS: "/api/backoffice/sub/conManage/file/deleteWithConnections.do",
     CON_FILE_CONN_CHECK: "/api/backoffice/sub/conManage/file/connCheck.do",
 
     //멀티페이지 콘텐츠 관리

@@ -25,6 +25,8 @@ public interface ContentDetailManagerMapper {
 	public int updateContentDetailManage(ContentDetailInfo vo);
 	
 	
+	String lockContentDetail(String detailSeq);
+
 	public int updateContentDetailTimeManage(String detailSeq);
 	
 	public  int deleteContentDetailManage(String detailSeq );

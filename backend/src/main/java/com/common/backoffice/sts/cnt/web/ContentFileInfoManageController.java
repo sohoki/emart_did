@@ -12,6 +12,9 @@ import com.common.backoffice.bas.uni.service.UtilInfoService;
 import com.common.backoffice.sts.cnt.modals.ContentFileInfo;
 import com.common.backoffice.sts.cnt.modals.ContentFileInfoVO;
 import com.common.backoffice.sts.cnt.service.ContentFileInfoManageService;
+import com.common.backoffice.sts.cnt.service.ContentFileInfoManageService.DeletedLibraryFile;
+import com.common.backoffice.sts.cnt.service.ContentFileInfoManageService.FileDeletionRejectedException;
+import com.common.backoffice.sts.cnt.service.ContentScreenPublishService;
 import com.common.backoffice.util.service.AuthHelper;
 import egovframework.com.cmm.EgovMessageSource;
 import egovframework.com.cmm.LoginVO;
@@ -80,8 +83,13 @@ public class ContentFileInfoManageController {
 	protected EgovMessageSource egovMessageSource;
 
 	private final ContentFileInfoManageService conFileService;
+	private final ContentScreenPublishService contentScreenPublish;
 	private final fileMultiService uploadFile;
 	private final VideoMediaService videoMedia;
+
+	public record DeleteWithConnectionsRequest(String atchFileId) {}
+
+	private record ContentPublishResult(String conSeq, String conNm, String status) {}
 
 	/** 조회 쿼리의 mediaType 'MEDIA' 판별 기준과 동일한 확장자 */
 	private static final java.util.Set<String> VIDEO_EXTENSIONS = java.util.Set.of("mp4", "avi", "mpeg");
@@ -321,6 +329,36 @@ public class ContentFileInfoManageController {
 			ResultHelper.setCudResult(resultVO, ret, "success.common.delete", egovMessageSource);
 		} catch (Exception e) {
 			ResultHelper.setFailResult(resultVO, "deleteFileManage", e, egovMessageSource);
+		}
+		return resultVO;
+	}
+
+	@Operation(summary = "편성된 콘텐츠 파일 삭제 및 스케줄 재전송",
+			description = "파일의 모든 편성을 제거하고 영향받은 콘텐츠의 화면을 재생성한 뒤 전송을 등록합니다.")
+	@PostMapping("/deleteWithConnections.do")
+	public ResultVO deleteWithConnections(@RequestBody DeleteWithConnectionsRequest request) {
+		ResultVO resultVO = new ResultVO();
+		if (!AuthHelper.isAuthenticated(resultVO)) return resultVO;
+		if (request.atchFileId() == null || request.atchFileId().isBlank()) {
+			ResultHelper.setCudResult(resultVO, ResponseCode.INPUT_CHECK_ERROR.getCode(), Globals.STATUS_FAIL,
+					"삭제할 파일을 선택해 주세요.");
+			return resultVO;
+		}
+
+		try {
+			DeletedLibraryFile deleted = conFileService.deleteFileWithConnections(request.atchFileId(), AuthHelper.getLoginVO());
+			List<String> conSeqs = deleted.contents().stream().map(ContentFileInfoVO::getConSeq).toList();
+			Map<String, String> statuses = contentScreenPublish.publish(conSeqs);
+			deletePhysicalFile(deleted.file());
+			List<ContentPublishResult> results = deleted.contents().stream()
+					.map(content -> new ContentPublishResult(content.getConSeq(), content.getConNm(),
+							statuses.get(content.getConSeq())))
+					.toList();
+			ResultHelper.setSuccess(resultVO, results, Globals.JSON_RETURN_RESULT_LIST);
+		} catch (FileDeletionRejectedException e) {
+			ResultHelper.setCudResult(resultVO, ResponseCode.INPUT_CHECK_ERROR.getCode(), Globals.STATUS_FAIL, e.getMessage());
+		} catch (Exception e) {
+			ResultHelper.setFailResult(resultVO, "deleteWithConnections", e, egovMessageSource);
 		}
 		return resultVO;
 	}

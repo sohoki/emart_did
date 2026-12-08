@@ -2,6 +2,7 @@ package com.common.backoffice.sts.cnt.service;
 
 import java.util.List;
 
+import com.common.backoffice.sts.cnt.mapper.ContentDetailFileInfoManagerMapper;
 import com.common.backoffice.sts.cnt.mapper.ContentFileManagerMapper;
 import com.common.backoffice.sts.cnt.modals.ContentFileInfo;
 import com.common.backoffice.sts.cnt.modals.ContentFileInfoVO;
@@ -19,6 +20,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class ContentFileInfoManageService  {
 
 	private final ContentFileManagerMapper conFileManager;
+	private final ContentDetailFileInfoManagerMapper contentFileDetail;
+	private final ContentDetailInfoService contentDetail;
+	private final ContentMutimanageService contentMuti;
+
+	public record DeletedLibraryFile(ContentFileInfoVO file, List<ContentFileInfoVO> contents) {}
+
+	public static class FileDeletionRejectedException extends RuntimeException {
+		public FileDeletionRejectedException(String message) {
+			super(message);
+		}
+	}
 
 	
 	public List<ContentFileInfoVO> selectFilePageListByPagination(
@@ -49,6 +61,13 @@ public class ContentFileInfoManageService  {
 	
 	public ContentFileInfoVO selectFileDetail(String atchFileId) {
 		// TODO Auto-generated method stub
+		return conFileManager.selectFileDetail(atchFileId);
+	}
+
+	ContentFileInfoVO lockAndSelectLibraryFile(String atchFileId) {
+		if (conFileManager.lockLibraryFile(atchFileId) == null) {
+			throw new IllegalArgumentException("등록된 파일을 찾을 수 없습니다.");
+		}
 		return conFileManager.selectFileDetail(atchFileId);
 	}
 
@@ -139,10 +158,35 @@ public class ContentFileInfoManageService  {
 
     @Transactional(readOnly = false)
 	public int deleteFileManage(String atchFileId) {
-		// TODO Auto-generated method stub
+		if (conFileManager.lockLibraryFile(atchFileId) == null) {
+			return 0;
+		}
 		return conFileManager.deleteFileManage(atchFileId);
 	}
 
+	@Transactional(rollbackFor = Exception.class)
+	public DeletedLibraryFile deleteFileWithConnections(String atchFileId, LoginVO login) throws Exception {
+		if (conFileManager.lockLibraryFile(atchFileId) == null || !isLibraryFileVisible(atchFileId, login)) {
+			throw new FileDeletionRejectedException("선택한 파일이 없거나 접근 권한이 없습니다.");
+		}
+		ContentFileInfoVO file = conFileManager.selectFileDetail(atchFileId);
+		List<ContentFileInfoVO> contents = conFileManager.selectMediaConnList(atchFileId);
+		List<String> conSeqs = contents.stream().map(ContentFileInfoVO::getConSeq).toList();
+		if (contentMuti.selectAccessibleContentSeqs(conSeqs, login.getRoleId(), login.getPartId(),
+				login.getCenterId()).size() != conSeqs.size()) {
+			throw new FileDeletionRejectedException("사용 중인 콘텐츠 전체에 접근할 수 있는 권한이 필요합니다.");
+		}
+
+		List<String> detailSeqs = contentFileDetail.lockDetailsUsingFile(atchFileId);
+		contentFileDetail.deleteAttachmentsByFileId(atchFileId);
+		for (String detailSeq : detailSeqs) {
+			contentDetail.updateContentDetailTimeManage(detailSeq);
+		}
+		if (conFileManager.deleteFileManage(atchFileId) != 1) {
+			throw new IllegalStateException("콘텐츠 파일을 삭제하지 못했습니다.");
+		}
+		return new DeletedLibraryFile(file, contents);
+	}
 
 
     @Transactional(readOnly = false)
